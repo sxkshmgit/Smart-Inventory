@@ -5,11 +5,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.core.database import close_db, connect_db
+from app.db import db_queries
+from app.routes import warehouses
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await connect_db()
+    await db_queries.create_indexes()
     yield
     await close_db()
 
@@ -19,6 +22,9 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+
+app.include_router(warehouses.router, prefix="/inventory/warehouses")
 
 
 @app.get("/health", tags=["Health"])
