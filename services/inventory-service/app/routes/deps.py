@@ -26,6 +26,8 @@ async def get_current_user(
         "id": payload["sub"],
         "role": payload["role"],
         "permissions": payload.get("permissions", []),
+        # Kept so we can call product-service on the user's behalf.
+        "token": credentials.credentials,
     }
 
 

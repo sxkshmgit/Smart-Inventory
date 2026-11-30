@@ -6,7 +6,7 @@ from fastapi import FastAPI
 
 from app.core.database import close_db, connect_db
 from app.db import db_queries
-from app.routes import warehouses
+from app.routes import stock, warehouses
 
 
 @asynccontextmanager
@@ -25,6 +25,7 @@ app = FastAPI(
 
 
 app.include_router(warehouses.router, prefix="/inventory/warehouses")
+app.include_router(stock.router, prefix="/inventory")
 
 
 @app.get("/health", tags=["Health"])

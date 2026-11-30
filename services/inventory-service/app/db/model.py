@@ -5,6 +5,7 @@ field that isn't here can never reach the client.
 """
 
 from datetime import datetime, timezone
+from enum import StrEnum
 from typing import Annotated, Generic, TypeVar
 
 from bson import ObjectId
@@ -68,4 +69,42 @@ class Warehouse(MongoModel):
         data = super().to_mongo()
         # Stored only for the unique index: "Delhi" and "delhi" are the same warehouse.
         data["name_lower"] = self.name.lower()
+        return data
+
+
+# ---------- Stock ----------
+class Stock(MongoModel):
+    """How many of one product are in one warehouse.
+
+    Only read through this model: the quantity is changed with $inc in db_queries.
+    """
+
+    product_id: PyObjectId  # id from product-service
+    warehouse_id: PyObjectId  # reference to Warehouse.id
+    quantity: int = 0
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+# ---------- Movement ----------
+class MovementType(StrEnum):
+    IN = "in"
+    OUT = "out"
+
+
+class Movement(MongoModel):
+    """One line in the stock history. Written once, never changed."""
+
+    product_id: PyObjectId
+    warehouse_id: PyObjectId
+    type: MovementType
+    quantity: int  # always positive; `type` says if it was added or removed
+    quantity_after: int  # stock left in the warehouse after this movement
+    remarks: str | None = None
+    performed_by: str
+    created_at: datetime = Field(default_factory=utcnow)
+
+    def to_mongo(self) -> dict:
+        data = super().to_mongo()
+        data["product_id"] = ObjectId(self.product_id)
+        data["warehouse_id"] = ObjectId(self.warehouse_id)
         return data
