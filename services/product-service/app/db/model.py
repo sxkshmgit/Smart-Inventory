@@ -71,13 +71,7 @@ class Page(BaseModel, Generic[T]):
 
 # ---------- Category ----------
 class Category(MongoModel):
-    """A top-level category (parent_id is None) or a subcategory (parent_id is its category's id).
-
-    Only 2 levels: a subcategory's parent is always a top-level category.
-    """
-
     name: str
-    parent_id: PyObjectId | None = None
     created_by: str
     created_at: datetime = Field(default_factory=utcnow)
 
@@ -85,8 +79,6 @@ class Category(MongoModel):
         data = super().to_mongo()
         # Stored only for the unique index: "Electronics" and "electronics" are the same category.
         data["name_lower"] = self.name.lower()
-        if self.parent_id is not None:
-            data["parent_id"] = ObjectId(self.parent_id)
         return data
 
 
@@ -109,8 +101,6 @@ class Product(MongoModel):
     description: str | None = None
     category_id: PyObjectId  # reference to Category.id
     category_name: str  # copy for display; safe because categories can't be renamed
-    subcategory_id: PyObjectId | None = None  # optional; must belong to category_id
-    subcategory_name: str | None = None  # copy for display, like category_name
     brand: str | None = None
     supplier_ids: list[str] = []
     cost_price: Money
@@ -131,6 +121,4 @@ class Product(MongoModel):
         data["cost_price"] = Decimal128(str(self.cost_price))
         data["selling_price"] = Decimal128(str(self.selling_price))
         data["category_id"] = ObjectId(self.category_id)
-        if self.subcategory_id is not None:
-            data["subcategory_id"] = ObjectId(self.subcategory_id)
         return data

@@ -47,9 +47,7 @@ async def create_indexes() -> None:
     await _products().create_index("sku", unique=True)
     await _products().create_index("name")
     await _products().create_index("category_id")
-    await _products().create_index("subcategory_id")
-    # Names are unique per parent: "Accessories" can exist under Electronics and under Clothing.
-    await _categories().create_index([("parent_id", 1), ("name_lower", 1)], unique=True)
+    await _categories().create_index("name_lower", unique=True)
 
 
 # ---------- products ----------
@@ -79,7 +77,7 @@ async def create(product: Product) -> Product:
     return product.model_copy(update={"id": str(result.inserted_id)})
 
 
-def _build_query(search=None, category_id=None, subcategory_id=None, status=None, supplier_id=None) -> dict:
+def _build_query(search=None, category_id=None, status=None, supplier_id=None) -> dict:
     """Turn the optional filters into a MongoDB query. Filters that are None are skipped."""
     query = {}
     if search:
@@ -89,8 +87,6 @@ def _build_query(search=None, category_id=None, subcategory_id=None, status=None
     if category_id:
         # Stored as an ObjectId. An invalid id stays a string and matches nothing.
         query["category_id"] = _to_object_id(category_id) or category_id
-    if subcategory_id:
-        query["subcategory_id"] = _to_object_id(subcategory_id) or subcategory_id
     if status:
         query["status"] = status
     if supplier_id:
@@ -146,13 +142,9 @@ async def create_category(category: Category) -> Category:
     return category.model_copy(update={"id": str(result.inserted_id)})
 
 
-async def list_categories(parent_id: str | None = None) -> list[Category]:
-    """Top-level categories (no parent_id given), or the subcategories of one category. A to Z."""
-    if parent_id is None:
-        query = {"parent_id": None}  # also matches old categories saved before parent_id existed
-    else:
-        query = {"parent_id": _to_object_id(parent_id) or parent_id}
-    docs = await _categories().find(query).sort("name_lower", 1).to_list()
+async def list_categories() -> list[Category]:
+    """All categories, A to Z."""
+    docs = await _categories().find().sort("name_lower", 1).to_list()
     return [Category.model_validate(doc) for doc in docs]
 
 
@@ -164,30 +156,15 @@ async def get_category(category_id: str) -> Category | None:
     return Category.model_validate(doc) if doc else None
 
 
-async def get_category_by_name(name: str, parent_id: str | None = None) -> Category | None:
-    """Name match in any case ("electronics" finds "Electronics"), under the given parent.
-
-    Without parent_id it looks among the top-level categories. Used by the seed script.
-    """
-    parent = _to_object_id(parent_id) if parent_id else None
-    doc = await _categories().find_one({"name_lower": name.lower(), "parent_id": parent})
+async def get_category_by_name(name: str) -> Category | None:
+    """Name match in any case ("electronics" finds "Electronics")."""
+    doc = await _categories().find_one({"name_lower": name.lower()})
     return Category.model_validate(doc) if doc else None
 
 
-async def count_subcategories(category_id: str) -> int:
-    """How many subcategories this category has."""
-    oid = _to_object_id(category_id)
-    if oid is None:
-        return 0  # without this, {"parent_id": None} would count every top-level category
-    return await _categories().count_documents({"parent_id": oid})
-
-
 async def count_products_in_category(category_id: str) -> int:
-    """How many products use this category or subcategory, inactive ones included."""
-    oid = _to_object_id(category_id)
-    if oid is None:
-        return 0  # without this, {"subcategory_id": None} would match every product with no subcategory
-    return await _products().count_documents({"$or": [{"category_id": oid}, {"subcategory_id": oid}]})
+    """How many products point to this category, inactive ones included."""
+    return await _products().count_documents({"category_id": _to_object_id(category_id)})
 
 
 async def delete_category(category_id: str) -> bool:
