@@ -6,7 +6,7 @@ from fastapi import FastAPI
 
 from app.core.database import close_db, connect_db
 from app.db import db_queries
-from app.routes import payments
+from app.routes import orders, payments
 
 
 @asynccontextmanager
@@ -25,6 +25,7 @@ app = FastAPI(
 
 
 app.include_router(payments.router, prefix="/payments")
+app.include_router(orders.router, prefix="/orders")
 
 
 @app.get("/health", tags=["Health"])
