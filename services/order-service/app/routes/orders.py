@@ -192,3 +192,23 @@ async def get_order(order_id: str):
     if order is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Order not found")
     return order
+
+
+# ---------- cancel ----------
+@router.post("/{order_id}/cancel", response_model=Order)
+async def cancel_order(order_id: str, user: dict = Depends(require_permission("order:cancel"))):
+    """placed -> cancelled: the stock goes back to the warehouse and the payment is refunded."""
+    if await db_queries.get_order(order_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Order not found")
+
+    # Atomic status change: only one cancel can get past this, so stock is never put back twice.
+    order = await db_queries.cancel_order(order_id)
+    if order is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Order is already cancelled")
+
+    for line in order.items:
+        await inventory_client.stock_in(
+            line.product_id, order.warehouse_id, line.quantity, f"Cancel {order.order_number}", user["token"]
+        )
+    await db_queries.refund_payment(order.payment_id)
+    return order
