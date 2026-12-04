@@ -34,6 +34,9 @@ ROLE_PERMISSIONS: dict[Role, set[str]] = {
         "inventory:move",
         "warehouse:create",
         "warehouse:delete",
+        "order:read",
+        "order:create",
+        "order:cancel",
     },
     Role.INVENTORY_MANAGER: {
         "product:read",
@@ -42,10 +45,13 @@ ROLE_PERMISSIONS: dict[Role, set[str]] = {
         "inventory:read",
         "inventory:move",
         "warehouse:create",
+        "order:read",
+        "order:create",
+        "order:cancel",
     },
-    Role.WAREHOUSE_STAFF: {"product:read", "inventory:read", "inventory:move"},
-    Role.FINANCE_STAFF: {"product:read", "inventory:read"},
-    Role.VIEWER: {"product:read", "inventory:read"},
+    Role.WAREHOUSE_STAFF: {"product:read", "inventory:read", "inventory:move", "order:read", "order:create"},
+    Role.FINANCE_STAFF: {"product:read", "inventory:read", "order:read"},
+    Role.VIEWER: {"product:read", "inventory:read", "order:read"},
 }
 
 
