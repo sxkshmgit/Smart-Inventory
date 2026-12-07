@@ -67,6 +67,39 @@ async def stock_out(data: StockChange, user: dict = Depends(require_permission("
     return await _record(data, user, MovementType.OUT, stock.quantity)
 
 
+# ---------- stock check ----------
+class StockCheckItem(BaseModel):
+    product_id: str = Field(min_length=1, description="Id from GET /products")
+    quantity: int = Field(ge=1, le=1_000_000)
+
+
+class StockCheck(BaseModel):
+    """Body of POST /inventory/stock/check."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    warehouse_id: str = Field(min_length=1, description="Id from GET /inventory/warehouses")
+    items: list[StockCheckItem] = Field(min_length=1, max_length=50)
+
+
+@router.post("/stock/check", dependencies=[Depends(require_permission("inventory:read"))])
+async def check_stock(data: StockCheck):
+    """Is there enough stock for all these items? Only reads: nothing is taken out.
+
+    Returns the items that are short. An empty list means everything is available.
+    """
+    if await db_queries.get_warehouse(data.warehouse_id) is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Warehouse not found")
+
+    levels = await db_queries.stock_levels(data.warehouse_id, [item.product_id for item in data.items])
+    shortages = [
+        {"product_id": item.product_id, "available": levels.get(item.product_id, 0), "requested": item.quantity}
+        for item in data.items
+        if levels.get(item.product_id, 0) < item.quantity
+    ]
+    return {"shortages": shortages}
+
+
 # ---------- stock list ----------
 @router.get("/stock", response_model=Page[Stock], dependencies=[Depends(require_permission("inventory:read"))])
 async def list_stock(

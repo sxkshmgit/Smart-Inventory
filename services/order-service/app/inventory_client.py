@@ -1,4 +1,4 @@
-"""Calls to inventory-service: check the warehouse, take stock out, put stock back."""
+"""Calls to inventory-service: check the warehouse, check stock, take stock out, put stock back."""
 
 import httpx
 from fastapi import HTTPException, status
@@ -28,6 +28,28 @@ async def get_warehouse(warehouse_id: str, token: str) -> dict | None:
     if response.status_code != status.HTTP_200_OK:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not check the warehouse")
     return response.json()
+
+
+async def check_stock(warehouse_id: str, items: list[dict], token: str) -> list[dict]:
+    """Ask inventory-service if the warehouse has enough stock for all items, in one call.
+
+    items: [{"product_id": ..., "quantity": ...}]. Returns the items that are short
+    ([{"product_id", "available", "requested"}]); an empty list means everything is available.
+    """
+    body = {"warehouse_id": warehouse_id, "items": items}
+    try:
+        async with httpx.AsyncClient(base_url=settings.INVENTORY_SERVICE_URL, timeout=5) as client:
+            response = await client.post(
+                "/inventory/stock/check", json=body, headers={"Authorization": f"Bearer {token}"}
+            )
+    except httpx.HTTPError:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Inventory service is not reachable")
+
+    if response.status_code == status.HTTP_400_BAD_REQUEST and response.json().get("detail") == "Warehouse not found":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Warehouse not found")
+    if response.status_code != status.HTTP_200_OK:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not check stock")
+    return response.json()["shortages"]
 
 
 async def _move(path: str, product_id: str, warehouse_id: str, quantity: int, remarks: str, token: str) -> None:

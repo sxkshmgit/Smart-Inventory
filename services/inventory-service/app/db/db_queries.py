@@ -121,6 +121,16 @@ async def stock_out(product_id: str, warehouse_id: str, quantity: int) -> Stock 
     return Stock.model_validate(doc) if doc else None
 
 
+async def stock_levels(warehouse_id: str, product_ids: list[str]) -> dict[str, int]:
+    """Quantity of each product in this warehouse, in one query: {product_id: quantity}.
+
+    A product with no stock document (or an invalid id) is left out, so its quantity is 0.
+    """
+    oids = [oid for oid in map(_to_object_id, product_ids) if oid is not None]
+    cursor = _stock().find({"warehouse_id": ObjectId(warehouse_id), "product_id": {"$in": oids}})
+    return {str(doc["product_id"]): doc["quantity"] for doc in await cursor.to_list()}
+
+
 def _filters(product_id=None, warehouse_id=None) -> dict:
     """Optional filters. An invalid id stays a string and matches nothing."""
     query = {}
