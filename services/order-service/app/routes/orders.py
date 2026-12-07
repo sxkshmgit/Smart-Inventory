@@ -134,13 +134,14 @@ async def place_order(data: OrderCreate, user: dict = Depends(require_permission
 
     lines = await _build_items(data.items, token)
     total = _total(lines)
-    await _check_payment(data.payment_id, total)
 
-    # Claim the payment first (atomic), so it can't pay for two orders at the same moment.
+    # One atomic MongoDB query checks the payment (exists, successful, unused, amount == total) and claims it.
     order_id = db_queries.new_order_id()
-    order_number = await db_queries.next_order_number()
-    if await db_queries.claim_payment(data.payment_id, order_id) is None:
+    if await db_queries.claim_payment(data.payment_id, order_id, total) is None:
+        # Only when the claim fails: read the payment to give a clear reason.
+        await _check_payment(data.payment_id, total)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Payment already used for another order")
+    order_number = await db_queries.next_order_number()
 
     try:
         await _take_stock(lines, data.warehouse_id, order_number, token)

@@ -3,7 +3,10 @@
 Functions take and return the models from db/model.py, never raw Mongo dicts.
 """
 
+from decimal import Decimal
+
 from bson import ObjectId
+from bson.decimal128 import Decimal128
 from bson.errors import InvalidId
 from pymongo import ReturnDocument
 
@@ -33,6 +36,11 @@ def _to_object_id(value: str) -> ObjectId | None:
 
 
 async def create_indexes() -> None:
+    db = get_db()
+    # Create the payments collection on startup, so it is visible before the first payment.
+    if "payments" not in await db.list_collection_names():
+        await db.create_collection("payments")
+
     await _orders().create_index("order_number", unique=True)
     # One payment can pay for only one order.
     await _orders().create_index("payment_id", unique=True)
@@ -75,14 +83,18 @@ async def get_payment(payment_id: str) -> Payment | None:
     return Payment.model_validate(doc) if doc else None
 
 
-async def claim_payment(payment_id: str, order_id: str) -> Payment | None:
-    """Mark the payment as used by this order. Return None if it is not a successful, unused payment.
+async def claim_payment(payment_id: str, order_id: str, amount: Decimal) -> Payment | None:
+    """Mark the payment as used by this order. Return None if it can't be used.
 
-    The check and the update happen in one atomic step, so the same payment can
-    never be used for two orders, even when both arrive at the same moment.
+    MongoDB checks everything in one atomic step: the payment exists, is successful, is unused
+    and its amount equals the order total. So the same payment can never be used for two orders,
+    even when both arrive at the same moment.
     """
+    oid = _to_object_id(payment_id)
+    if oid is None:
+        return None
     doc = await _payments().find_one_and_update(
-        {"_id": ObjectId(payment_id), "status": PaymentStatus.SUCCESS, "order_id": None},
+        {"_id": oid, "status": PaymentStatus.SUCCESS, "order_id": None, "amount": Decimal128(amount)},
         {"$set": {"order_id": ObjectId(order_id)}},
         return_document=ReturnDocument.AFTER,
     )
