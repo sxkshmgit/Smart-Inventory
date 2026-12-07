@@ -1,6 +1,7 @@
 """Order endpoints: preview the total, place an order, list and get orders.
 
-Flow: POST /orders/preview (get the total) -> POST /payments (pay it) -> POST /orders (with the payment_id).
+Flow: POST /orders/preview (check stock, get the total) -> POST /payments (pay it) -> POST /orders (with the payment_id).
+The preview checks stock first, so nobody pays for items that are out of stock.
 An order is placed only if its payment is successful, unused and matches the total.
 """
 
@@ -34,6 +35,7 @@ class PreviewRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     items: list[OrderItemIn] = Field(min_length=1, max_length=50)
+    warehouse_id: str = Field(min_length=1, description="Id from GET /inventory/warehouses")
 
     @model_validator(mode="after")
     def no_duplicate_products(self):
@@ -44,9 +46,8 @@ class PreviewRequest(BaseModel):
 
 
 class OrderCreate(PreviewRequest):
-    """Body of POST /orders: the preview body plus where to ship from, who receives it, and the payment."""
+    """Body of POST /orders: the preview body (items, warehouse) plus the payment and who receives it."""
 
-    warehouse_id: str = Field(min_length=1, description="Id from GET /inventory/warehouses")
     payment_id: str = Field(min_length=1, description="Id from POST /payments")
     recipient: Recipient
     delivery_address: Address
@@ -86,6 +87,19 @@ def _total(lines: list[OrderItem]) -> Decimal:
     return sum((line.line_total for line in lines), Decimal("0.00"))
 
 
+async def _check_stock(lines: list[OrderItem], warehouse_id: str, token: str) -> None:
+    """One call to inventory-service checks the stock of all lines. 409 if any is short."""
+    items = [{"product_id": line.product_id, "quantity": line.quantity} for line in lines]
+    shortages = await inventory_client.check_stock(warehouse_id, items, token)
+    if shortages:
+        short = shortages[0]
+        sku = next(line.sku for line in lines if line.product_id == short["product_id"])
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Not enough stock for {sku} (available {short['available']}, requested {short['requested']})",
+        )
+
+
 async def _check_payment(payment_id: str, total: Decimal) -> None:
     """The payment must exist, be successful, be unused, and match the order total."""
     payment = await db_queries.get_payment(payment_id)
@@ -119,8 +133,10 @@ async def _take_stock(lines, warehouse_id, order_number, token) -> None:
 # ---------- preview ----------
 @router.post("/preview", response_model=OrderPreview)
 async def preview_order(data: PreviewRequest, user: dict = Depends(require_permission("order:create"))):
-    """Prices and total for these items. Nothing is saved."""
-    lines = await _build_items(data.items, user["token"])
+    """Check products and stock, and return prices and total. Nothing is saved or taken out."""
+    token = user["token"]
+    lines = await _build_items(data.items, token)
+    await _check_stock(lines, data.warehouse_id, token)
     return {"items": lines, "total_amount": _total(lines)}
 
 
