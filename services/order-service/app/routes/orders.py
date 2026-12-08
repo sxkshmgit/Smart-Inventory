@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app import inventory_client
 from app.db import db_queries
-from app.db.model import Address, Money, Order, OrderItem, OrderStatus, Page, PaymentStatus, Recipient
+from app.db.model import Address, Money, Order, OrderItem, OrderStatus, Page, Recipient
 from app.inventory_client import NotEnoughStock
 from app.product_client import get_active_product
 from app.routes.deps import require_permission
@@ -100,21 +100,6 @@ async def _check_stock(lines: list[OrderItem], warehouse_id: str, token: str) ->
         )
 
 
-async def _check_payment(payment_id: str, total: Decimal) -> None:
-    """The payment must exist, be successful, be unused, and match the order total."""
-    payment = await db_queries.get_payment(payment_id)
-    if payment is None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Payment not found")
-    if payment.status != PaymentStatus.SUCCESS:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Payment is not successful")
-    if payment.order_id is not None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Payment already used for another order")
-    if payment.amount != total:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, f"Payment amount {payment.amount} does not match order total {total}"
-        )
-
-
 async def _take_stock(lines, warehouse_id, order_number, token) -> None:
     """Take stock out for every line. If one fails, put back the lines already taken, then re-raise."""
     taken = []
@@ -154,9 +139,8 @@ async def place_order(data: OrderCreate, user: dict = Depends(require_permission
     # One atomic MongoDB query checks the payment (exists, successful, unused, amount == total) and claims it.
     order_id = db_queries.new_order_id()
     if await db_queries.claim_payment(data.payment_id, order_id, total) is None:
-        # Only when the claim fails: read the payment to give a clear reason.
-        await _check_payment(data.payment_id, total)
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Payment already used for another order")
+        # Only when the claim fails: MongoDB tells us why.
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, await db_queries.payment_error(data.payment_id, total))
     order_number = await db_queries.next_order_number()
 
     try:

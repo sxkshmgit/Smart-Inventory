@@ -101,6 +101,31 @@ async def claim_payment(payment_id: str, order_id: str, amount: Decimal) -> Paym
     return Payment.model_validate(doc) if doc else None
 
 
+async def payment_error(payment_id: str, amount: Decimal) -> str:
+    """Why claim_payment failed. MongoDB checks the payment and builds the message in one aggregate query."""
+    oid = _to_object_id(payment_id)
+    if oid is None:
+        return "Payment not found"
+    cursor = await _payments().aggregate([
+        # 1. Find the payment by its id.
+        {"$match": {"_id": oid}},
+        # 2. Check it in order and return only the message.
+        {"$project": {"_id": 0, "message": {"$switch": {
+            "branches": [
+                {"case": {"$ne": ["$status", PaymentStatus.SUCCESS]}, "then": "Payment is not successful"},
+                {"case": {"$ne": ["$order_id", None]}, "then": "Payment already used for another order"},
+                {"case": {"$ne": ["$amount", Decimal128(amount)]}, "then": {"$concat": [
+                    "Payment amount ", {"$toString": "$amount"}, " does not match order total ", str(amount),
+                ]}},
+            ],
+            # Passed every check: another order claimed it a moment ago.
+            "default": "Payment already used for another order",
+        }}}},
+    ])
+    docs = await cursor.to_list()
+    return docs[0]["message"] if docs else "Payment not found"
+
+
 async def release_payment(payment_id: str, order_id: str) -> None:
     """Undo claim_payment when the order could not be placed, so the payment can be used again."""
     await _payments().update_one(
