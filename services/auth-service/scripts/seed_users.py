@@ -18,10 +18,8 @@ SEED_PASSWORD = "Password123!"
 
 SEED_USERS = [
     ("admin@example.com", "Admin User", Role.ADMIN),
-    ("manager@example.com", "Inventory Manager", Role.INVENTORY_MANAGER),
-    ("staff@example.com", "Warehouse Staff", Role.WAREHOUSE_STAFF),
-    ("finance@example.com", "Finance Staff", Role.FINANCE_STAFF),
-    ("viewer@example.com", "Viewer User", Role.VIEWER),
+    ("supplier@example.com", "Supplier User", Role.SUPPLIER),
+    ("customer@example.com", "Customer User", Role.CUSTOMER),
 ]
 
 

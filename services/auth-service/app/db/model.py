@@ -66,8 +66,7 @@ class User(MongoModel):
     # to_mongo() adds it back when saving.
     hashed_password: str = Field(exclude=True)
     full_name: str
-    role: Role = Role.VIEWER
-    warehouse_ids: list[str] = []
+    role: Role = Role.CUSTOMER
     is_active: bool = True
     created_by: str | None = None  # admin's id, or None if self-registered
     created_at: datetime = Field(default_factory=utcnow)
