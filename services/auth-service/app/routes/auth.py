@@ -33,7 +33,7 @@ def _issue_tokens(user: User) -> dict:
 
 # ---------- register ----------
 class UserRegister(BaseModel):
-    """Body of POST /auth/register. No role field: new users are always viewers."""
+    """Body of POST /auth/register and /auth/register/supplier. No role field: the URL decides it."""
 
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
@@ -51,18 +51,30 @@ class UserRegister(BaseModel):
         return value
 
 
-@router.post("/register", response_model=User, status_code=status.HTTP_201_CREATED)
-async def register(data: UserRegister):
+async def _register(data: UserRegister, role: Role) -> User:
+    """Create a self-registered user with the given role. Admins are never created here."""
     user = User(
         email=data.email,
         hashed_password=hash_password(data.password),
         full_name=data.full_name,
-        role=Role.VIEWER,
+        role=role,
     )
     try:
         return await db_queries.create(user)
     except db_queries.DuplicateEmailError:
         raise HTTPException(status.HTTP_409_CONFLICT, "Email is already registered")
+
+
+@router.post("/register", response_model=User, status_code=status.HTTP_201_CREATED)
+async def register(data: UserRegister):
+    """Sign up as a customer."""
+    return await _register(data, Role.CUSTOMER)
+
+
+@router.post("/register/supplier", response_model=User, status_code=status.HTTP_201_CREATED)
+async def register_supplier(data: UserRegister):
+    """Sign up as a supplier."""
+    return await _register(data, Role.SUPPLIER)
 
 
 # ---------- login ----------

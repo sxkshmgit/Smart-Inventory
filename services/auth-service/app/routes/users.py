@@ -43,10 +43,9 @@ async def _save(user: User) -> User:
 
 # ---------- create ----------
 class UserCreate(UserRegister):
-    """Body of POST /auth/users (admin only). Same as register, plus role and warehouses."""
+    """Body of POST /auth/users (admin only). Same as register, plus the role."""
 
-    role: Role = Role.VIEWER
-    warehouse_ids: list[str] = []
+    role: Role = Role.CUSTOMER
 
 
 @router.post("", response_model=User, status_code=status.HTTP_201_CREATED)
@@ -56,7 +55,6 @@ async def create_user(data: UserCreate, admin: User = Depends(require_permission
         hashed_password=hash_password(data.password),
         full_name=data.full_name,
         role=data.role,
-        warehouse_ids=data.warehouse_ids,
         created_by=admin.id,
     )
     try:
@@ -95,7 +93,6 @@ class UserUpdate(BaseModel):
     """Body of PATCH /auth/users/{id}. Every field is optional: only sent fields change."""
 
     full_name: str | None = Field(default=None, min_length=2, max_length=100)
-    warehouse_ids: list[str] | None = None
     is_active: bool | None = None
 
 
