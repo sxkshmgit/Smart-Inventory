@@ -152,7 +152,8 @@ class Order(MongoModel):
     payment_id: PyObjectId  # the payment that paid for this order
     status: OrderStatus = OrderStatus.PLACED
     notes: str | None = None
-    created_by: str
+    created_by: str  # the customer who placed the order
+    supplier_id: str | None = None  # owner of the warehouse, so the supplier can see the order
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 

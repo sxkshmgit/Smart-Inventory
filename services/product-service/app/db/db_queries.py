@@ -108,11 +108,15 @@ async def count(**filters) -> int:
     return await _products().count_documents(_build_query(**filters))
 
 
-async def get_by_id(product_id: str) -> Product | None:
+async def get_by_id(product_id: str, created_by: str | None = None) -> Product | None:
+    """Find a product. With created_by, only that user's product is found."""
     oid = _to_object_id(product_id)
     if oid is None:
         return None
-    doc = await _products().find_one({"_id": oid})
+    query = {"_id": oid}
+    if created_by:
+        query["created_by"] = created_by  # suppliers only find their own products
+    doc = await _products().find_one(query)
     return Product.model_validate(doc) if doc else None
 
 

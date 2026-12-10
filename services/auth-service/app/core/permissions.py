@@ -62,6 +62,7 @@ ROLE_PERMISSIONS: dict[Role, set[str]] = {
     },
     Role.CUSTOMER: {
         "product:read",
+        "inventory:read",  # see warehouses and stock to choose where to buy
         "inventory:availability",
         "order:read",
         "order:create",

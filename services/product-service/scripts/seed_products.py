@@ -1,5 +1,8 @@
 """Create demo categories, subcategories and products, for local testing.
 
+Needs auth-service (8002) running and its seed script run first: the products
+belong to the seeded supplier, so we log in as them to get their id.
+
 Run from services/product-service:
     python -m scripts.seed_products
 
@@ -9,12 +12,32 @@ Safe to run more than once: categories, subcategories and products that already 
 import asyncio
 from decimal import Decimal
 
+import httpx
+
 from app.core.database import close_db, connect_db
 from app.db import db_queries
 from app.db.model import Category, Product
 from app.routes.products import sku_prefix
 
-SEED_BY = "seed"
+SEED_BY = "seed"  # categories are admin-managed, so they keep this marker
+AUTH_SERVICE_URL = "http://localhost:8002"
+SUPPLIER_EMAIL = "supplier@example.com"  # from auth-service/scripts/seed_users.py
+SUPPLIER_PASSWORD = "Password123!"
+
+
+async def get_supplier_id() -> str:
+    """Log in as the seeded supplier and return their user id: they own the seeded products."""
+    async with httpx.AsyncClient(timeout=10) as client:
+        login = await client.post(
+            f"{AUTH_SERVICE_URL}/auth/login", json={"email": SUPPLIER_EMAIL, "password": SUPPLIER_PASSWORD}
+        )
+        login.raise_for_status()
+        me = await client.get(
+            f"{AUTH_SERVICE_URL}/auth/me", headers={"Authorization": f"Bearer {login.json()['access_token']}"}
+        )
+        me.raise_for_status()
+        return me.json()["id"]
+
 
 # category -> its subcategories
 CATEGORIES = {
@@ -52,6 +75,7 @@ async def get_or_create_category(name: str, parent: Category | None = None) -> C
 
 
 async def main() -> None:
+    supplier_id = await get_supplier_id()
     await connect_db()
     await db_queries.create_indexes()
     try:
@@ -86,8 +110,8 @@ async def main() -> None:
                 tax_percentage=tax,
                 unit=unit,
                 reorder_level=reorder,
-                created_by=SEED_BY,
-                updated_by=SEED_BY,
+                created_by=supplier_id,
+                updated_by=supplier_id,
             )
             await db_queries.create(product)
             print(f"created product  {name} ({sku})")

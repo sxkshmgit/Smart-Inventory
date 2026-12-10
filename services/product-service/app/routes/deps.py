@@ -38,3 +38,10 @@ def require_permission(permission: str):
         return user
 
     return check_permission
+
+
+def owner_id(user: dict) -> str | None:
+    """Whose products this user may change: None means all (admin, or order-service)."""
+    if user["role"] in ("admin", "service"):
+        return None
+    return user["id"]

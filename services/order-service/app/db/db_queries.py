@@ -75,11 +75,15 @@ async def create_payment(payment: Payment) -> Payment:
     return payment.model_copy(update={"id": str(result.inserted_id)})
 
 
-async def get_payment(payment_id: str) -> Payment | None:
+async def get_payment(payment_id: str, created_by: str | None = None) -> Payment | None:
+    """Find a payment. With created_by, only that user's payment is found."""
     oid = _to_object_id(payment_id)
     if oid is None:
         return None
-    doc = await _payments().find_one({"_id": oid})
+    query = {"_id": oid}
+    if created_by:
+        query["created_by"] = created_by
+    doc = await _payments().find_one(query)
     return Payment.model_validate(doc) if doc else None
 
 
@@ -147,17 +151,18 @@ async def create_order(order: Order) -> Order:
     return order
 
 
-async def get_order(order_id: str) -> Order | None:
+async def get_order(order_id: str, scope: dict | None = None) -> Order | None:
+    """Find an order. scope limits it to the user's own orders, e.g. {"created_by": id}."""
     oid = _to_object_id(order_id)
     if oid is None:
         return None
-    doc = await _orders().find_one({"_id": oid})
+    doc = await _orders().find_one({"_id": oid, **(scope or {})})
     return Order.model_validate(doc) if doc else None
 
 
-def _filters(status=None, warehouse_id=None) -> dict:
-    """Optional filters. An invalid id stays a string and matches nothing."""
-    query = {}
+def _filters(status=None, warehouse_id=None, scope=None) -> dict:
+    """Optional filters, plus the user's scope. An invalid id stays a string and matches nothing."""
+    query = dict(scope or {})
     if status:
         query["status"] = status
     if warehouse_id:
