@@ -74,10 +74,13 @@ class Address(BaseModel):
 # ---------- Supplier ----------
 class SupplierStatus(StrEnum):
     ACTIVE = "active"
-    INACTIVE = "inactive"  # suppliers are never deleted: products may still point to them
+    INACTIVE = "inactive"  # hidden for now; DELETE /suppliers/{id} removes a profile for good
 
 
 class Supplier(MongoModel):
+    """A supplier's business profile. Each supplier user has at most one."""
+
+    user_id: str  # the supplier user who owns this profile (from their token)
     name: str
     contact_person: str
     phone: str

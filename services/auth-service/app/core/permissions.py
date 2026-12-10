@@ -43,6 +43,7 @@ ROLE_PERMISSIONS: dict[Role, set[str]] = {
         "supplier:read",
         "supplier:create",
         "supplier:update",
+        "supplier:delete",
     },
     Role.SUPPLIER: {
         "product:read",
@@ -59,6 +60,7 @@ ROLE_PERMISSIONS: dict[Role, set[str]] = {
         "supplier:read",
         "supplier:create",
         "supplier:update",
+        "supplier:delete",
     },
     Role.CUSTOMER: {
         "product:read",
