@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.db import db_queries
 from app.db.model import Warehouse
-from app.routes.deps import require_permission
+from app.routes.deps import owner_id, require_permission
 
 router = APIRouter(tags=["Warehouses"])
 
@@ -52,14 +52,13 @@ async def get_warehouse(warehouse_id: str):
 
 
 # ---------- delete ----------
-@router.delete(
-    "/{warehouse_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(require_permission("warehouse:delete"))],
-)
-async def delete_warehouse(warehouse_id: str):
-    """Hard delete: the warehouse is removed, but only if it holds no stock."""
-    if await db_queries.get_warehouse(warehouse_id) is None:
+@router.delete("/{warehouse_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_warehouse(warehouse_id: str, user: dict = Depends(require_permission("warehouse:delete"))):
+    """Hard delete: the warehouse is removed, but only if it holds no stock.
+
+    A supplier can only delete their own warehouse; anyone else's is "not found".
+    """
+    if await db_queries.get_warehouse(warehouse_id, owner_id(user)) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Warehouse not found")
 
     in_stock = await db_queries.count_stock_in_warehouse(warehouse_id)

@@ -13,13 +13,13 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.db import db_queries
 from app.db.model import Category, Money, Page, Product, ProductImage, ProductStatus
-from app.routes.deps import require_permission
+from app.routes.deps import owner_id, require_permission
 
 router = APIRouter(tags=["Products"])
 
 
-async def _get_or_404(product_id: str) -> Product:
-    product = await db_queries.get_by_id(product_id)
+async def _get_or_404(product_id: str, created_by: str | None = None) -> Product:
+    product = await db_queries.get_by_id(product_id, created_by)
     if product is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Product not found")
     return product
@@ -184,7 +184,8 @@ async def update_product(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "No fields to update")
 
     # Prices are checked against the stored values for anything not sent.
-    current = await _get_or_404(product_id)
+    # A supplier can only update their own product; anyone else's is "not found".
+    current = await _get_or_404(product_id, owner_id(user))
     cost = fields.get("cost_price", current.cost_price)
     selling = fields.get("selling_price", current.selling_price)
     if selling < cost:
@@ -224,8 +225,11 @@ async def update_product(
 # ---------- delete ----------
 @router.delete("/{product_id}", response_model=Product)
 async def delete_product(product_id: str, user: dict = Depends(require_permission("product:delete"))):
-    """Soft delete: the product is marked inactive but stays in the database."""
-    current = await _get_or_404(product_id)
+    """Soft delete: the product is marked inactive but stays in the database.
+
+    A supplier can only delete their own product; anyone else's is "not found".
+    """
+    current = await _get_or_404(product_id, owner_id(user))
     updated = current.model_copy(update={"status": ProductStatus.INACTIVE, "updated_by": user["id"]})
     product = await db_queries.update(updated)
     if product is None:

@@ -64,11 +64,15 @@ async def list_warehouses() -> list[Warehouse]:
     return [Warehouse.model_validate(doc) for doc in docs]
 
 
-async def get_warehouse(warehouse_id: str) -> Warehouse | None:
+async def get_warehouse(warehouse_id: str, created_by: str | None = None) -> Warehouse | None:
+    """Find a warehouse. With created_by, only that user's warehouse is found."""
     oid = _to_object_id(warehouse_id)
     if oid is None:
         return None
-    doc = await _warehouses().find_one({"_id": oid})
+    query = {"_id": oid}
+    if created_by:
+        query["created_by"] = created_by  # suppliers only find their own warehouses
+    doc = await _warehouses().find_one(query)
     return Warehouse.model_validate(doc) if doc else None
 
 

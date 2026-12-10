@@ -40,3 +40,13 @@ def require_permission(permission: str):
         return user
 
     return check_permission
+
+
+def order_scope(user: dict) -> dict:
+    """Which orders this user can see, as a MongoDB filter: customers their own,
+    suppliers the ones from their warehouses, admin all."""
+    if user["role"] == "customer":
+        return {"created_by": user["id"]}
+    if user["role"] == "supplier":
+        return {"supplier_id": user["id"]}
+    return {}

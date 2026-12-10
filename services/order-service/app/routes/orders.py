@@ -16,7 +16,7 @@ from app.db import db_queries
 from app.db.model import Address, Money, Order, OrderItem, OrderStatus, Page, Recipient
 from app.inventory_client import NotEnoughStock
 from app.product_client import get_active_product
-from app.routes.deps import require_permission
+from app.routes.deps import order_scope, require_permission
 
 router = APIRouter(tags=["Orders"])
 
@@ -100,17 +100,17 @@ async def _check_stock(lines: list[OrderItem], warehouse_id: str, token: str) ->
         )
 
 
-async def _take_stock(lines, warehouse_id, order_number, token) -> None:
+async def _take_stock(lines, warehouse_id, order_number) -> None:
     """Take stock out for every line. If one fails, put back the lines already taken, then re-raise."""
     taken = []
     try:
         for line in lines:
-            await inventory_client.stock_out(line.product_id, warehouse_id, line.quantity, f"Order {order_number}", token)
+            await inventory_client.stock_out(line.product_id, warehouse_id, line.quantity, f"Order {order_number}")
             taken.append(line)
     except (NotEnoughStock, HTTPException):
         for line in taken:
             await inventory_client.stock_in(
-                line.product_id, warehouse_id, line.quantity, f"Order {order_number} failed, stock put back", token
+                line.product_id, warehouse_id, line.quantity, f"Order {order_number} failed, stock put back"
             )
         raise
 
@@ -130,7 +130,8 @@ async def preview_order(data: PreviewRequest, user: dict = Depends(require_permi
 async def place_order(data: OrderCreate, user: dict = Depends(require_permission("order:create"))):
     token = user["token"]
 
-    if await inventory_client.get_warehouse(data.warehouse_id, token) is None:
+    warehouse = await inventory_client.get_warehouse(data.warehouse_id, token)
+    if warehouse is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Warehouse not found")
 
     lines = await _build_items(data.items, token)
@@ -144,7 +145,7 @@ async def place_order(data: OrderCreate, user: dict = Depends(require_permission
     order_number = await db_queries.next_order_number()
 
     try:
-        await _take_stock(lines, data.warehouse_id, order_number, token)
+        await _take_stock(lines, data.warehouse_id, order_number)
     except NotEnoughStock as error:
         await db_queries.release_payment(data.payment_id, order_id)
         sku = next(line.sku for line in lines if line.product_id == error.args[0])
@@ -164,19 +165,21 @@ async def place_order(data: OrderCreate, user: dict = Depends(require_permission
         payment_id=data.payment_id,
         notes=data.notes,
         created_by=user["id"],
+        supplier_id=warehouse["created_by"],  # the supplier who owns the warehouse
     )
     return await db_queries.create_order(order)
 
 
 # ---------- list and get ----------
-@router.get("", response_model=Page[Order], dependencies=[Depends(require_permission("order:read"))])
+@router.get("", response_model=Page[Order])
 async def list_orders(
     status: OrderStatus | None = None,
     warehouse_id: str | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    user: dict = Depends(require_permission("order:read")),
 ):
-    filters = {"status": status, "warehouse_id": warehouse_id}
+    filters = {"status": status, "warehouse_id": warehouse_id, "scope": order_scope(user)}
     total = await db_queries.count_orders(**filters)
     return {
         "items": await db_queries.list_orders(skip=(page - 1) * page_size, limit=page_size, **filters),
@@ -187,9 +190,9 @@ async def list_orders(
     }
 
 
-@router.get("/{order_id}", response_model=Order, dependencies=[Depends(require_permission("order:read"))])
-async def get_order(order_id: str):
-    order = await db_queries.get_order(order_id)
+@router.get("/{order_id}", response_model=Order)
+async def get_order(order_id: str, user: dict = Depends(require_permission("order:read"))):
+    order = await db_queries.get_order(order_id, order_scope(user))
     if order is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Order not found")
     return order
@@ -199,7 +202,7 @@ async def get_order(order_id: str):
 @router.post("/{order_id}/cancel", response_model=Order)
 async def cancel_order(order_id: str, user: dict = Depends(require_permission("order:cancel"))):
     """placed -> cancelled: the stock goes back to the warehouse and the payment is refunded."""
-    if await db_queries.get_order(order_id) is None:
+    if await db_queries.get_order(order_id, order_scope(user)) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Order not found")
 
     # Atomic status change: only one cancel can get past this, so stock is never put back twice.
@@ -209,7 +212,7 @@ async def cancel_order(order_id: str, user: dict = Depends(require_permission("o
 
     for line in order.items:
         await inventory_client.stock_in(
-            line.product_id, order.warehouse_id, line.quantity, f"Cancel {order.order_number}", user["token"]
+            line.product_id, order.warehouse_id, line.quantity, f"Cancel {order.order_number}"
         )
     await db_queries.refund_payment(order.payment_id)
     return order

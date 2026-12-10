@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.db import db_queries
 from app.db.model import Movement, MovementType, Page, Stock
 from app.product_client import get_active_product
-from app.routes.deps import require_permission
+from app.routes.deps import owner_id, require_permission
 
 router = APIRouter(tags=["Stock"])
 
@@ -30,8 +30,11 @@ class StockChange(BaseModel):
 
 
 async def _check_product_and_warehouse(data: StockChange, user: dict) -> None:
-    """Both must exist before stock can change: 400 otherwise."""
-    if await db_queries.get_warehouse(data.warehouse_id) is None:
+    """Both must exist before stock can change: 400 otherwise.
+
+    A supplier can only move stock in their own warehouse; anyone else's is "not found".
+    """
+    if await db_queries.get_warehouse(data.warehouse_id, owner_id(user)) is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Warehouse not found")
     if await get_active_product(data.product_id, user["token"]) is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Product not found or inactive")

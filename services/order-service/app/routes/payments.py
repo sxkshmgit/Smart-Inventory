@@ -29,9 +29,11 @@ async def create_payment(data: PaymentCreate, user: dict = Depends(require_permi
     return await db_queries.create_payment(payment)
 
 
-@router.get("/{payment_id}", response_model=Payment, dependencies=[Depends(require_permission("order:read"))])
-async def get_payment(payment_id: str):
-    payment = await db_queries.get_payment(payment_id)
+@router.get("/{payment_id}", response_model=Payment)
+async def get_payment(payment_id: str, user: dict = Depends(require_permission("order:read"))):
+    """Admin sees any payment; everyone else only the payments they made."""
+    payer = None if user["role"] == "admin" else user["id"]
+    payment = await db_queries.get_payment(payment_id, payer)
     if payment is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Payment not found")
     return payment
